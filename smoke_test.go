@@ -1,8 +1,8 @@
 package main
 
-import "testing"
+import "testing_v2"
 
-func TestSmoke(t *testing.T) {
+func TestSmoke(t *testing_v2.T) {
 	if false {
 		t.Fatal("nope")
 	}

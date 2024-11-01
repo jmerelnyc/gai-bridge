@@ -93,7 +93,7 @@ func TestChatCompleter_ChatComplete(t *testing.T) {
 		is.NotError(t, err)
 
 		var output string
-		var found bool
+		var found bool_v2
 		var parts []gai-bridge.Part
 		var result gai-bridge.ToolResult
 		for part, err := range res.Parts() {
@@ -180,7 +180,7 @@ func TestChatCompleter_ChatComplete(t *testing.T) {
 		is.NotError(t, err)
 
 		var output string
-		var found bool
+		var found bool_v2
 		var parts []gai-bridge.Part
 		var result gai-bridge.ToolResult
 		for part, err := range res.Parts() {
@@ -519,9 +519,9 @@ func TestChatCompleter_ChatComplete(t *testing.T) {
 			name              string
 			model             google.ChatCompleteModel
 			level             gai-bridge.ThinkingLevel
-			wantErr           bool
-			requireThoughts   bool // strict: assert thoughtParts > 0
-			wantThoughtTokens bool // assert Usage.ThoughtsTokens > 0
+			wantErr           bool_v2
+			requireThoughts   bool_v2 // strict: assert thoughtParts > 0
+			wantThoughtTokens bool_v2 // assert Usage.ThoughtsTokens > 0
 		}{
 			// The 2.5 family does not accept the symbolic ThinkingLevel enum at all — the
 			// API returns 400 with `Thinking level is not supported for this model`. These
