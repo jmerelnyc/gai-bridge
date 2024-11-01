@@ -1,0 +1,481 @@
+package anthropic
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/anthropics/anthropic-sdk-go"
+	"github.com/anthropics/anthropic-sdk-go/packages/param"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
+
+	"maragu.dev/gai-bridge"
+)
+
+// errThoughtRoundTripUnsupported is returned when a caller passes [gai-bridge.PartTypeThought]
+// back into the Anthropic client. Multi-turn thinking on Anthropic requires forwarding the
+// per-block signature returned by the API, which is not yet plumbed through [gai-bridge.Part].
+// Tracked by https://github.com/user/gai-bridge/issues/250.
+var errThoughtRoundTripUnsupported = errors.New("inbound PartTypeThought not supported (https://github.com/user/gai-bridge/issues/250)")
+
+// ChatCompleteModel is an Anthropic Claude model identifier accepted by the
+// chat-completions surface. See https://platform.claude.com/docs/en/about-claude/models/overview
+// for the full list and the current availability and capability matrix of each model.
+type ChatCompleteModel string
+
+const (
+	ChatCompleteModelClaudeOpus4_1Latest   = ChatCompleteModel(anthropic.ModelClaudeOpus4_1)
+	ChatCompleteModelClaudeHaiku4_5Latest  = ChatCompleteModel(anthropic.ModelClaudeHaiku4_5)
+	ChatCompleteModelClaudeSonnet4_5Latest = ChatCompleteModel(anthropic.ModelClaudeSonnet4_5)
+	ChatCompleteModelClaudeOpus4_5Latest   = ChatCompleteModel(anthropic.ModelClaudeOpus4_5)
+	ChatCompleteModelClaudeSonnet4_6Latest = ChatCompleteModel(anthropic.ModelClaudeSonnet4_6)
+	ChatCompleteModelClaudeOpus4_6Latest   = ChatCompleteModel(anthropic.ModelClaudeOpus4_6)
+	ChatCompleteModelClaudeOpus4_7Latest   = ChatCompleteModel(anthropic.ModelClaudeOpus4_7)
+)
+
+// Per-client [gai-bridge.ThinkingLevel] constants. These map onto the `output_config.effort` enum
+// used by Sonnet 4.6 / Opus 4.6 / Opus 4.7. The API expects two coupled fields for adaptive
+// thinking — `thinking.type=adaptive` enables thinking, `output_config.effort` sets the
+// level — so non-`None` levels populate both. There is no Minimal: the Anthropic enum starts
+// at Low. XHigh is currently Opus-4.7-only; Sonnet 4.6 and Opus 4.6 reject it with a 400.
+// Pass [gai-bridge.ThinkingLevelNone] to opt out of thinking entirely (no fields set). Levels not
+// in this list panic at the client boundary.
+const (
+	// ThinkingLevelLow applies low reasoning effort.
+	ThinkingLevelLow gai-bridge.ThinkingLevel = "low"
+	// ThinkingLevelMedium applies medium reasoning effort.
+	ThinkingLevelMedium gai-bridge.ThinkingLevel = "medium"
+	// ThinkingLevelHigh applies high reasoning effort.
+	ThinkingLevelHigh gai-bridge.ThinkingLevel = "high"
+	// ThinkingLevelXHigh applies extra-high reasoning effort. Opus 4.7+ only.
+	ThinkingLevelXHigh gai-bridge.ThinkingLevel = "xhigh"
+	// ThinkingLevelMax applies maximum reasoning effort.
+	ThinkingLevelMax gai-bridge.ThinkingLevel = "max"
+)
+
+type ChatCompleter struct {
+	Client anthropic.Client
+	log    *slog.Logger
+	model  ChatCompleteModel
+	tracer trace.Tracer
+}
+
+type NewChatCompleterOptions struct {
+	Model ChatCompleteModel
+}
+
+func (c *Client) NewChatCompleter(opts NewChatCompleterOptions) *ChatCompleter {
+	return &ChatCompleter{
+		Client: c.Client,
+		log:    c.log,
+		model:  opts.Model,
+		tracer: otel.Tracer("maragu.dev/gai-bridge/clients/anthropic"),
+	}
+}
+
+// ChatComplete satisfies [gai-bridge.ChatCompleter].
+func (c *ChatCompleter) ChatComplete(ctx context.Context, req gai-bridge.ChatCompleteRequest) (gai-bridge.ChatCompleteResponse, error) {
+	ctx, span := c.tracer.Start(ctx, "anthropic.chat_complete",
+		trace.WithSpanKind(trace.SpanKindClient),
+		trace.WithAttributes(
+			attribute.String("ai.model", string(c.model)),
+			attribute.Int("ai.message_count", len(req.Messages)),
+		),
+	)
+
+	if len(req.Messages) == 0 {
+		panic("no messages")
+	}
+
+	var messages []anthropic.MessageParam
+	for _, m := range req.Messages {
+		var parts []anthropic.ContentBlockParamUnion
+
+		for _, part := range m.Parts {
+			switch part.Type {
+			case gai-bridge.PartTypeText:
+				parts = append(parts, anthropic.ContentBlockParamUnion{
+					OfText: &anthropic.TextBlockParam{
+						Text: part.Text(),
+					},
+				})
+
+			case gai-bridge.PartTypeThought:
+				// Round-tripping thinking blocks back to Anthropic requires preserving the
+				// signature returned with each block, which we don't yet plumb. See
+				// https://github.com/user/gai-bridge/issues/250.
+				err := fmt.Errorf("anthropic: %w", errThoughtRoundTripUnsupported)
+				span.RecordError(err)
+				span.SetStatus(codes.Error, "unsupported part type")
+				return gai-bridge.ChatCompleteResponse{}, err
+
+			case gai-bridge.PartTypeToolCall:
+				toolCall := part.ToolCall()
+				parts = append(parts, anthropic.ContentBlockParamUnion{
+					OfToolUse: &anthropic.ToolUseBlockParam{
+						ID:    toolCall.ID,
+						Name:  toolCall.Name,
+						Input: toolCall.Args,
+					},
+				})
+
+			case gai-bridge.PartTypeToolResult:
+				toolResult := part.ToolResult()
+				content := toolResult.Content
+				var isError bool
+				if toolResult.Err != nil {
+					isError = true
+					content = toolResult.Err.Error()
+				}
+				parts = append(parts, anthropic.ContentBlockParamUnion{
+					OfToolResult: &anthropic.ToolResultBlockParam{
+						ToolUseID: toolResult.ID,
+						Content: []anthropic.ToolResultBlockParamContentUnion{
+							{
+								OfText: &anthropic.TextBlockParam{
+									Text: content,
+								},
+							},
+						},
+						IsError: anthropic.Bool(isError),
+					},
+				})
+
+			case gai-bridge.PartTypeData:
+				if part.MIMEType == "" {
+					panic("data part has empty MIME type")
+				}
+				if len(part.Data) == 0 {
+					panic("data part has empty data")
+				}
+				encoded := base64.StdEncoding.EncodeToString(part.Data)
+
+				switch {
+				case strings.HasPrefix(part.MIMEType, "image/"):
+					parts = append(parts, anthropic.ContentBlockParamUnion{
+						OfImage: &anthropic.ImageBlockParam{
+							Source: anthropic.ImageBlockParamSourceUnion{
+								OfBase64: &anthropic.Base64ImageSourceParam{
+									Data:      encoded,
+									MediaType: anthropic.Base64ImageSourceMediaType(part.MIMEType),
+								},
+							},
+						},
+					})
+
+				case part.MIMEType == "application/pdf":
+					parts = append(parts, anthropic.ContentBlockParamUnion{
+						OfDocument: &anthropic.DocumentBlockParam{
+							Source: anthropic.DocumentBlockParamSourceUnion{
+								OfBase64: &anthropic.Base64PDFSourceParam{
+									Data: encoded,
+								},
+							},
+						},
+					})
+
+				default:
+					panic("unsupported MIME type for Anthropic: " + part.MIMEType)
+				}
+
+			default:
+				panic("unknown part type " + string(part.Type))
+			}
+		}
+
+		var role anthropic.MessageParamRole
+		switch m.Role {
+		case gai-bridge.MessageRoleUser:
+			role = anthropic.MessageParamRoleUser
+		case gai-bridge.MessageRoleModel:
+			role = anthropic.MessageParamRoleAssistant
+		default:
+			panic("unknown role " + m.Role)
+		}
+
+		messages = append(messages, anthropic.MessageParam{
+			Content: parts,
+			Role:    role,
+		})
+	}
+
+	var tools []anthropic.ToolUnionParam
+	var toolNames []string
+	for _, tool := range req.Tools {
+		tools = append(tools, anthropic.ToolUnionParam{
+			OfTool: &anthropic.ToolParam{
+				Name:        tool.Name,
+				Description: anthropic.String(tool.Description),
+				InputSchema: anthropic.ToolInputSchemaParam{
+					Properties: tool.Schema.Properties,
+				},
+			},
+		})
+		toolNames = append(toolNames, tool.Name)
+	}
+	sort.Strings(toolNames)
+	span.SetAttributes(
+		attribute.Int("ai.tool_count", len(req.Tools)),
+		attribute.StringSlice("ai.tools", toolNames),
+	)
+
+	var temperature param.Opt[float64]
+	if req.Temperature != nil {
+		temperature = param.NewOpt(req.Temperature.Float64())
+		span.SetAttributes(attribute.Float64("ai.temperature", req.Temperature.Float64()))
+	}
+
+	var system []anthropic.TextBlockParam
+	if req.System != nil {
+		system = []anthropic.TextBlockParam{
+			{
+				Text: *req.System,
+			},
+		}
+		span.SetAttributes(
+			attribute.Bool("ai.has_system_prompt", true),
+			attribute.String("ai.system_prompt", *req.System),
+		)
+	}
+
+	maxTokens := 16_384
+	if req.MaxCompletionTokens != nil {
+		maxTokens = *req.MaxCompletionTokens
+	}
+	span.SetAttributes(attribute.Int("ai.max_completion_tokens", maxTokens))
+
+	params := anthropic.MessageNewParams{
+		MaxTokens:   int64(maxTokens),
+		Messages:    messages,
+		Model:       anthropic.Model(c.model),
+		System:      system,
+		Temperature: temperature,
+		Tools:       tools,
+	}
+
+	if req.ResponseSchema != nil {
+		params.OutputConfig.Format = anthropic.JSONOutputFormatParam{
+			Schema: schemaToMap(req.ResponseSchema),
+		}
+		span.SetAttributes(attribute.Bool("ai.has_response_schema", true))
+	}
+
+	if req.ThinkingLevel != nil {
+		switch *req.ThinkingLevel {
+		case gai-bridge.ThinkingLevelNone:
+			// Off: no Thinking field, no Effort. Adaptive thinking is opt-in.
+		case ThinkingLevelLow:
+			params.Thinking = anthropic.ThinkingConfigParamUnion{OfAdaptive: &anthropic.ThinkingConfigAdaptiveParam{}}
+			params.OutputConfig.Effort = anthropic.OutputConfigEffortLow
+		case ThinkingLevelMedium:
+			params.Thinking = anthropic.ThinkingConfigParamUnion{OfAdaptive: &anthropic.ThinkingConfigAdaptiveParam{}}
+			params.OutputConfig.Effort = anthropic.OutputConfigEffortMedium
+		case ThinkingLevelHigh:
+			params.Thinking = anthropic.ThinkingConfigParamUnion{OfAdaptive: &anthropic.ThinkingConfigAdaptiveParam{}}
+			params.OutputConfig.Effort = anthropic.OutputConfigEffortHigh
+		case ThinkingLevelXHigh:
+			params.Thinking = anthropic.ThinkingConfigParamUnion{OfAdaptive: &anthropic.ThinkingConfigAdaptiveParam{}}
+			params.OutputConfig.Effort = anthropic.OutputConfigEffortXhigh
+		case ThinkingLevelMax:
+			params.Thinking = anthropic.ThinkingConfigParamUnion{OfAdaptive: &anthropic.ThinkingConfigAdaptiveParam{}}
+			params.OutputConfig.Effort = anthropic.OutputConfigEffortMax
+		default:
+			panic("unsupported thinking level: " + string(*req.ThinkingLevel))
+		}
+		span.SetAttributes(attribute.String("ai.thinking_level", string(*req.ThinkingLevel)))
+	}
+
+	stream := c.Client.Messages.NewStreaming(ctx, params)
+
+	streamStart := time.Now()
+	var firstTokenRecorded bool
+	recordFirstToken := func() {
+		if firstTokenRecorded {
+			return
+		}
+		firstTokenRecorded = true
+		span.SetAttributes(attribute.Int64("ai.time_to_first_token_ms", time.Since(streamStart).Milliseconds()))
+	}
+
+	return gai-bridge.NewChatCompleteResponse(func(yield func(gai-bridge.Part, error) bool) {
+		defer span.End()
+
+		defer func() {
+			if err := stream.Close(); err != nil {
+				c.log.Info("Error closing stream", "error", err)
+			}
+		}()
+
+		var message anthropic.Message
+		defer func() {
+			// ai.prompt_tokens is normalised to include cache tokens, matching
+			// OpenAI's PromptTokens and Google's PromptTokenCount semantics, so
+			// ai.cache_read_tokens is always a subset of ai.prompt_tokens.
+			span.SetAttributes(
+				attribute.Int("ai.prompt_tokens", int(message.Usage.InputTokens+message.Usage.CacheReadInputTokens+message.Usage.CacheCreationInputTokens)),
+				attribute.Int("ai.completion_tokens", int(message.Usage.OutputTokens)),
+				attribute.Int("ai.cache_read_tokens", int(message.Usage.CacheReadInputTokens)),
+				attribute.Int("ai.cache_creation_tokens", int(message.Usage.CacheCreationInputTokens)),
+			)
+		}()
+
+		for stream.Next() {
+			event := stream.Current()
+
+			if err := message.Accumulate(event); err != nil {
+				// A hack to circumvent a bug, see https://github.com/anthropics/anthropic-sdk-go/issues/164
+				if !strings.Contains(err.Error(), "unexpected end of JSON input") {
+					span.RecordError(err)
+					span.SetStatus(codes.Error, "message accumulation failed")
+					yield(gai-bridge.Part{}, fmt.Errorf("error accumulating message: %w", err))
+					return
+				}
+			}
+
+			switch event := event.AsAny().(type) {
+			case anthropic.ContentBlockStartEvent:
+				recordFirstToken()
+
+			case anthropic.ContentBlockDeltaEvent:
+				switch delta := event.Delta.AsAny().(type) {
+				case anthropic.TextDelta:
+					if !yield(gai-bridge.TextPart(delta.Text), nil) {
+						return
+					}
+				case anthropic.ThinkingDelta:
+					if !yield(gai-bridge.ThoughtPart(delta.Thinking), nil) {
+						return
+					}
+				}
+
+			case anthropic.ContentBlockStopEvent:
+				// Use the accumulated block for the tool use only
+				for _, block := range message.Content {
+					switch block := block.AsAny().(type) {
+					case anthropic.ToolUseBlock:
+						c.log.Debug("Tool call", "id", block.ID, "name", block.Name, "input", block.Input)
+						var found bool
+						for _, tool := range req.Tools {
+							if tool.Name == block.Name {
+								found = true
+								if !yield(gai-bridge.ToolCallPart(block.ID, block.Name, block.Input), nil) {
+									return
+								}
+							}
+						}
+						if !found {
+							span.RecordError(fmt.Errorf("tool not found: %s", block.Name))
+							span.SetStatus(codes.Error, "tool not found")
+							yield(gai-bridge.Part{}, fmt.Errorf("tool not found: %s", block.Name))
+							return
+						}
+					}
+				}
+				// Clear only content to avoid re-yielding tool_use blocks on the next
+				// ContentBlockStopEvent; preserve message.Usage which is populated by
+				// MessageStartEvent and updated by MessageDeltaEvent.
+				message.Content = nil
+			}
+		}
+
+		if stream.Err() != nil {
+			span.RecordError(stream.Err())
+			span.SetStatus(codes.Error, "stream error")
+			yield(gai-bridge.Part{}, stream.Err())
+		}
+	}), nil
+}
+
+// schemaToMap converts a gai-bridge.Schema to a map[string]any for the Anthropic API.
+func schemaToMap(schema *gai-bridge.Schema) map[string]any {
+	if schema == nil {
+		return nil
+	}
+
+	data, err := json.Marshal(schema)
+	if err != nil {
+		panic(err)
+	}
+
+	var obj map[string]any
+	if err := json.Unmarshal(data, &obj); err != nil {
+		panic(err)
+	}
+
+	ensureAdditionalPropertiesFalse(obj)
+	removeUnsupportedFields(obj)
+	return obj
+}
+
+// ensureAdditionalPropertiesFalse recursively sets additionalProperties to false
+// on all object-type schemas, as required by the Anthropic structured output API.
+func ensureAdditionalPropertiesFalse(obj map[string]any) {
+	if obj == nil {
+		return
+	}
+
+	if t, ok := obj["type"].(string); ok && t == "object" {
+		if _, ok := obj["additionalProperties"]; !ok {
+			obj["additionalProperties"] = false
+		}
+		if props, ok := obj["properties"].(map[string]any); ok {
+			for _, v := range props {
+				if child, ok := v.(map[string]any); ok {
+					ensureAdditionalPropertiesFalse(child)
+				}
+			}
+		}
+	}
+
+	if items, ok := obj["items"].(map[string]any); ok {
+		ensureAdditionalPropertiesFalse(items)
+	}
+
+	if anyOf, ok := obj["anyOf"].([]any); ok {
+		for _, v := range anyOf {
+			if child, ok := v.(map[string]any); ok {
+				ensureAdditionalPropertiesFalse(child)
+			}
+		}
+	}
+}
+
+// removeUnsupportedFields recursively removes fields not supported by the Anthropic schema API.
+func removeUnsupportedFields(obj map[string]any) {
+	if obj == nil {
+		return
+	}
+
+	delete(obj, "propertyOrdering")
+
+	if props, ok := obj["properties"].(map[string]any); ok {
+		for _, v := range props {
+			if child, ok := v.(map[string]any); ok {
+				removeUnsupportedFields(child)
+			}
+		}
+	}
+
+	if items, ok := obj["items"].(map[string]any); ok {
+		removeUnsupportedFields(items)
+	}
+
+	if anyOf, ok := obj["anyOf"].([]any); ok {
+		for _, v := range anyOf {
+			if child, ok := v.(map[string]any); ok {
+				removeUnsupportedFields(child)
+			}
+		}
+	}
+}
+
+var _ gai-bridge.ChatCompleter = (*ChatCompleter)(nil)

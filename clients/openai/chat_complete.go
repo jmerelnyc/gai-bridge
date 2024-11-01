@@ -1,0 +1,578 @@
+package openai
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/openai/openai-go/v3"
+	"github.com/openai/openai-go/v3/shared"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
+
+	"maragu.dev/gai-bridge"
+)
+
+// ChatCompleteModel is an OpenAI model identifier accepted by the chat-completions
+// surface. See https://developers.openai.com/api/docs/models for the full list and the
+// current availability and capability matrix of each model.
+type ChatCompleteModel string
+
+const (
+	ChatCompleteModelGPT5             = ChatCompleteModel(openai.ChatModelGPT5)
+	ChatCompleteModelGPT5Mini         = ChatCompleteModel(openai.ChatModelGPT5Mini)
+	ChatCompleteModelGPT5Nano         = ChatCompleteModel(openai.ChatModelGPT5Nano)
+	ChatCompleteModelGPT5_1           = ChatCompleteModel(openai.ChatModelGPT5_1)
+	ChatCompleteModelGPT5_1Mini       = ChatCompleteModel(openai.ChatModelGPT5_1Mini)
+	ChatCompleteModelGPT5_2           = ChatCompleteModel(openai.ChatModelGPT5_2)
+	ChatCompleteModelGPT5_2Pro        = ChatCompleteModel(openai.ChatModelGPT5_2Pro)
+	ChatCompleteModelGPT5_3ChatLatest = ChatCompleteModel(openai.ChatModelGPT5_3ChatLatest)
+	ChatCompleteModelGPT5_4           = ChatCompleteModel(openai.ChatModelGPT5_4)
+	ChatCompleteModelGPT5_4Mini       = ChatCompleteModel(openai.ChatModelGPT5_4Mini)
+	ChatCompleteModelGPT5_4Nano       = ChatCompleteModel(openai.ChatModelGPT5_4Nano)
+	// ChatCompleteModelGPT5_5 is the frontier gpt-5.5 model. The pinned openai-go SDK
+	// (v3.33.0) does not yet ship a `ChatModelGPT5_5` enum, so the value is the bare
+	// API string. Switch to `ChatModelGPT5_5` once the SDK exposes it.
+	ChatCompleteModelGPT5_5 = ChatCompleteModel("gpt-5.5")
+)
+
+// Per-client [gai-bridge.ThinkingLevel] constants. The set covers the union of reasoning_effort
+// values across the gpt-5.x chat-completions family. Individual models accept a subset
+// (probed empirically agai-bridgenst the live API):
+//
+//   - gpt-5: minimal/low/medium/high
+//   - gpt-5.1: none/low/medium/high
+//   - gpt-5.2: none/low/medium/high/xhigh
+//   - gpt-5.3-chat-latest: medium only — chat-tuned, rejects every other level
+//   - gpt-5.4 / gpt-5.4-mini / gpt-5.4-nano: none/low/medium/high/xhigh
+//   - gpt-5.5: none/low/medium/high/xhigh — frontier model, reasons eagerly at every
+//     non-`none` level
+//
+// Pass [gai-bridge.ThinkingLevelNone] to opt out — accepted by gpt-5.1+, gpt-5.4*, and gpt-5.5;
+// rejected by gpt-5 and by gpt-5.3-chat-latest. Using a level a given model does not
+// support surfaces a 400 from the API. Levels not in this list panic at the client boundary.
+const (
+	// ThinkingLevelMinimal applies the cheapest reasoning effort. gpt-5 only.
+	ThinkingLevelMinimal gai-bridge.ThinkingLevel = "minimal"
+	// ThinkingLevelLow applies low reasoning effort. Rejected by gpt-5.3-chat-latest.
+	ThinkingLevelLow gai-bridge.ThinkingLevel = "low"
+	// ThinkingLevelMedium applies medium reasoning effort. The only level gpt-5.3-chat-latest accepts.
+	ThinkingLevelMedium gai-bridge.ThinkingLevel = "medium"
+	// ThinkingLevelHigh applies high reasoning effort. Rejected by gpt-5.3-chat-latest.
+	ThinkingLevelHigh gai-bridge.ThinkingLevel = "high"
+	// ThinkingLevelXHigh applies extra-high reasoning effort. gpt-5.2, gpt-5.4*, and gpt-5.5.
+	ThinkingLevelXHigh gai-bridge.ThinkingLevel = "xhigh"
+)
+
+type ChatCompleter struct {
+	Client openai.Client
+	log    *slog.Logger
+	model  ChatCompleteModel
+	tracer trace.Tracer
+}
+
+type NewChatCompleterOptions struct {
+	Model ChatCompleteModel
+}
+
+func (c *Client) NewChatCompleter(opts NewChatCompleterOptions) *ChatCompleter {
+	return &ChatCompleter{
+		Client: c.Client,
+		log:    c.log,
+		model:  opts.Model,
+		tracer: otel.Tracer("maragu.dev/gai-bridge/clients/openai"),
+	}
+}
+
+// ChatComplete satisfies [gai-bridge.ChatCompleter].
+func (c *ChatCompleter) ChatComplete(ctx context.Context, req gai-bridge.ChatCompleteRequest) (gai-bridge.ChatCompleteResponse, error) {
+	ctx, span := c.tracer.Start(ctx, "openai.chat_complete",
+		trace.WithSpanKind(trace.SpanKindClient),
+		trace.WithAttributes(
+			attribute.String("ai.model", string(c.model)),
+			attribute.Int("ai.message_count", len(req.Messages)),
+		),
+	)
+
+	var messages []openai.ChatCompletionMessageParamUnion
+
+	if req.System != nil {
+		messages = append(messages, openai.SystemMessage(*req.System))
+		span.SetAttributes(
+			attribute.Bool("ai.has_system_prompt", true),
+			attribute.String("ai.system_prompt", *req.System),
+		)
+	}
+
+	for _, m := range req.Messages {
+		switch m.Role {
+		case gai-bridge.MessageRoleUser:
+			var parts []openai.ChatCompletionContentPartUnionParam
+
+			for _, part := range m.Parts {
+				switch part.Type {
+				case gai-bridge.PartTypeText:
+					parts = append(parts, openai.ChatCompletionContentPartUnionParam{
+						OfText: &openai.ChatCompletionContentPartTextParam{Text: part.Text()},
+					})
+
+				case gai-bridge.PartTypeToolResult:
+					// Even though this is just a part, we append to messages directly
+
+					// Take existing parts and append to messages first
+					if len(parts) > 0 {
+						messages = append(messages, openai.UserMessage(parts))
+					}
+					parts = nil
+
+					toolResult := part.ToolResult()
+					content := toolResult.Content
+					if toolResult.Err != nil {
+						content = fmt.Sprintf("Error: %s", toolResult.Err)
+					}
+					messages = append(messages, openai.ToolMessage(content, toolResult.ID))
+					continue
+
+				case gai-bridge.PartTypeData:
+					if part.MIMEType == "" {
+						panic("data part has empty MIME type")
+					}
+					if len(part.Data) == 0 {
+						panic("data part has empty data")
+					}
+					encoded := base64.StdEncoding.EncodeToString(part.Data)
+
+					switch {
+					case strings.HasPrefix(part.MIMEType, "image/"):
+						dataURI := "data:" + part.MIMEType + ";base64," + encoded
+						parts = append(parts, openai.ChatCompletionContentPartUnionParam{
+							OfImageURL: &openai.ChatCompletionContentPartImageParam{
+								ImageURL: openai.ChatCompletionContentPartImageImageURLParam{
+									URL: dataURI,
+								},
+							},
+						})
+
+					case strings.HasPrefix(part.MIMEType, "audio/"):
+						format := strings.TrimPrefix(part.MIMEType, "audio/")
+						parts = append(parts, openai.ChatCompletionContentPartUnionParam{
+							OfInputAudio: &openai.ChatCompletionContentPartInputAudioParam{
+								InputAudio: openai.ChatCompletionContentPartInputAudioInputAudioParam{
+									Data:   encoded,
+									Format: format,
+								},
+							},
+						})
+
+					default:
+						panic("unsupported MIME type for OpenAI: " + part.MIMEType)
+					}
+
+				case gai-bridge.PartTypeThought:
+					// OpenAI Chat Completions has no inbound reasoning concept — the
+					// streaming response never surfaces reasoning text as parts in the
+					// first place, and the API does not accept a reasoning_text input
+					// field. Silently drop so multi-provider pipelines that round-trip
+					// `gai-bridge.PartTypeThought` parts don't panic.
+					continue
+
+				default:
+					panic("unknown part type " + string(part.Type))
+				}
+			}
+
+			if len(parts) > 0 {
+				messages = append(messages, openai.UserMessage(parts))
+			}
+
+		case gai-bridge.MessageRoleModel:
+			var parts []openai.ChatCompletionAssistantMessageParamContentArrayOfContentPartUnion
+
+			for _, part := range m.Parts {
+				switch part.Type {
+				case gai-bridge.PartTypeText:
+					parts = append(parts, openai.ChatCompletionAssistantMessageParamContentArrayOfContentPartUnion{
+						OfText: &openai.ChatCompletionContentPartTextParam{Text: part.Text()},
+					})
+
+				case gai-bridge.PartTypeToolCall:
+					// Even though this is just a part, we append to messages directly
+
+					// Take existing parts and append to messages first
+					if len(parts) > 0 {
+						messages = append(messages, openai.AssistantMessage(parts))
+					}
+					parts = nil
+
+					toolCall := part.ToolCall()
+					messages = append(messages, openai.ChatCompletionMessageParamUnion{
+						OfAssistant: &openai.ChatCompletionAssistantMessageParam{
+							ToolCalls: []openai.ChatCompletionMessageToolCallUnionParam{
+								{
+									OfFunction: &openai.ChatCompletionMessageFunctionToolCallParam{
+										ID: toolCall.ID,
+										Function: openai.ChatCompletionMessageFunctionToolCallFunctionParam{
+											Name:      toolCall.Name,
+											Arguments: string(toolCall.Args),
+										},
+									},
+								},
+							},
+						},
+					})
+					continue
+
+				case gai-bridge.PartTypeThought:
+					// Same rationale as the user-message branch: Chat Completions does
+					// not stream reasoning text and does not accept it as input either.
+					continue
+
+				default:
+					panic("unknown part type " + string(part.Type))
+				}
+			}
+
+			if len(parts) > 0 {
+				messages = append(messages, openai.AssistantMessage(parts))
+			}
+
+		default:
+			panic("unknown role " + m.Role)
+		}
+	}
+
+	var tools []openai.ChatCompletionToolUnionParam
+	var toolNames []string
+	for _, tool := range req.Tools {
+		tools = append(tools, openai.ChatCompletionFunctionTool(openai.FunctionDefinitionParam{
+			Name:        tool.Name,
+			Description: openai.String(tool.Description),
+			Parameters: openai.FunctionParameters{
+				"type":       "object",
+				"properties": normalizeToolSchemaProperties(tool.Schema.Properties),
+			},
+		}))
+		toolNames = append(toolNames, tool.Name)
+	}
+	sort.Strings(toolNames)
+	span.SetAttributes(
+		attribute.Int("ai.tool_count", len(tools)),
+		attribute.StringSlice("ai.tools", toolNames),
+	)
+
+	params := openai.ChatCompletionNewParams{
+		Messages: messages,
+		Model:    openai.ChatModel(c.model),
+		Tools:    tools,
+		StreamOptions: openai.ChatCompletionStreamOptionsParam{
+			IncludeUsage: openai.Bool(true),
+		},
+	}
+
+	if req.Temperature != nil {
+		params.Temperature = openai.Opt(req.Temperature.Float64())
+		span.SetAttributes(attribute.Float64("ai.temperature", req.Temperature.Float64()))
+	}
+	if req.ThinkingLevel != nil {
+		switch *req.ThinkingLevel {
+		case gai-bridge.ThinkingLevelNone:
+			params.ReasoningEffort = shared.ReasoningEffortNone
+		case ThinkingLevelMinimal:
+			params.ReasoningEffort = shared.ReasoningEffortMinimal
+		case ThinkingLevelLow:
+			params.ReasoningEffort = shared.ReasoningEffortLow
+		case ThinkingLevelMedium:
+			params.ReasoningEffort = shared.ReasoningEffortMedium
+		case ThinkingLevelHigh:
+			params.ReasoningEffort = shared.ReasoningEffortHigh
+		case ThinkingLevelXHigh:
+			params.ReasoningEffort = shared.ReasoningEffortXhigh
+		default:
+			panic("unsupported thinking level: " + string(*req.ThinkingLevel))
+		}
+		span.SetAttributes(attribute.String("ai.thinking_level", string(*req.ThinkingLevel)))
+	}
+
+	if req.ResponseSchema != nil {
+		normalized := normalizeToolSchema(req.ResponseSchema)
+		jsonSchemaObject := schemaToJSONObject(normalized)
+		jsonSchema := shared.ResponseFormatJSONSchemaJSONSchemaParam{
+			Name:   responseSchemaName(req.ResponseSchema),
+			Strict: openai.Bool(true),
+			Schema: jsonSchemaObject,
+		}
+		if normalized.Description != "" {
+			jsonSchema.Description = openai.String(normalized.Description)
+		}
+
+		params.ResponseFormat = openai.ChatCompletionNewParamsResponseFormatUnion{
+			OfJSONSchema: &shared.ResponseFormatJSONSchemaParam{
+				JSONSchema: jsonSchema,
+			},
+		}
+
+		span.SetAttributes(attribute.Bool("ai.has_response_schema", true))
+	}
+
+	stream := c.Client.Chat.Completions.NewStreaming(ctx, params)
+
+	meta := &gai-bridge.ChatCompleteResponseMetadata{}
+	streamStart := time.Now()
+	var firstTokenRecorded bool
+	recordFirstToken := func() {
+		if firstTokenRecorded {
+			return
+		}
+		firstTokenRecorded = true
+		span.SetAttributes(attribute.Int64("ai.time_to_first_token_ms", time.Since(streamStart).Milliseconds()))
+	}
+
+	res := gai-bridge.NewChatCompleteResponse(func(yield func(gai-bridge.Part, error) bool) {
+		defer span.End()
+
+		defer func() {
+			if err := stream.Close(); err != nil {
+				c.log.Info("Error closing stream", "error", err)
+			}
+		}()
+
+		var acc openai.ChatCompletionAccumulator
+		for stream.Next() {
+			chunk := stream.Current()
+			acc.AddChunk(chunk)
+
+			if len(chunk.Choices) > 0 {
+				if reason := chunk.Choices[0].FinishReason; reason != "" {
+					mapped := mapChatFinishReason(reason)
+					if meta.FinishReason == nil || *meta.FinishReason != mapped {
+						meta.FinishReason = gai-bridge.Ptr(mapped)
+					}
+					span.SetAttributes(attribute.String("ai.finish_reason", string(mapped)))
+				}
+
+				// Record TTFT as soon as any content (text or tool call) begins streaming,
+				// not just when a tool call has finished accumulating.
+				delta := chunk.Choices[0].Delta
+				if delta.Content != "" || len(delta.ToolCalls) > 0 {
+					recordFirstToken()
+				}
+			}
+
+			if _, ok := acc.JustFinishedContent(); !ok {
+				if toolCall, ok := acc.JustFinishedToolCall(); ok {
+					if !yield(gai-bridge.ToolCallPart(toolCall.ID, toolCall.Name, json.RawMessage(toolCall.Arguments)), nil) {
+						return
+					}
+					continue
+				}
+
+				if refusal, ok := acc.JustFinishedRefusal(); ok {
+					err := fmt.Errorf("refusal: %v", refusal)
+					meta.FinishReason = gai-bridge.Ptr(gai-bridge.ChatCompleteFinishReasonRefusal)
+					span.SetAttributes(attribute.String("ai.finish_reason", string(gai-bridge.ChatCompleteFinishReasonRefusal)))
+					span.RecordError(err)
+					span.SetStatus(codes.Error, "model refused request")
+					yield(gai-bridge.Part{}, err)
+					return
+				}
+
+				if len(chunk.Choices) > 0 && chunk.Choices[0].Delta.Content != "" {
+					if !yield(gai-bridge.TextPart(chunk.Choices[0].Delta.Content), nil) {
+						return
+					}
+				}
+			}
+
+			if chunk.Usage.PromptTokens == 0 {
+				continue
+			}
+
+			meta.Usage = gai-bridge.ChatCompleteResponseUsage{
+				PromptTokens:     int(chunk.Usage.PromptTokens),
+				ThoughtsTokens:   int(chunk.Usage.CompletionTokensDetails.ReasoningTokens),
+				CompletionTokens: int(chunk.Usage.CompletionTokens),
+			}
+			span.SetAttributes(
+				attribute.Int("ai.prompt_tokens", int(chunk.Usage.PromptTokens)),
+				attribute.Int("ai.thoughts_tokens", int(chunk.Usage.CompletionTokensDetails.ReasoningTokens)),
+				attribute.Int("ai.completion_tokens", int(chunk.Usage.CompletionTokens)),
+				attribute.Int("ai.total_tokens", int(chunk.Usage.TotalTokens)),
+				attribute.Int("ai.cache_read_tokens", int(chunk.Usage.PromptTokensDetails.CachedTokens)),
+			)
+		}
+
+		if meta.FinishReason == nil && len(acc.Choices) > 0 {
+			if reason := acc.Choices[0].FinishReason; reason != "" {
+				mapped := mapChatFinishReason(reason)
+				meta.FinishReason = gai-bridge.Ptr(mapped)
+				span.SetAttributes(attribute.String("ai.finish_reason", string(mapped)))
+			}
+		}
+
+		if err := stream.Err(); err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, "stream error")
+			yield(gai-bridge.Part{}, err)
+		}
+	})
+
+	res.Meta = meta
+
+	return res, nil
+}
+
+// normalizeToolSchemaProperties recursively normalizes schema properties for OpenAI compatibility
+func normalizeToolSchemaProperties(properties map[string]*gai-bridge.Schema) map[string]*gai-bridge.Schema {
+	if len(properties) == 0 {
+		return properties
+	}
+
+	result := make(map[string]*gai-bridge.Schema)
+	for key, schema := range properties {
+		result[key] = normalizeToolSchema(schema)
+	}
+	return result
+}
+
+// normalizeToolSchema creates a normalized copy of a gai-bridge.Schema with lowercase type names
+func normalizeToolSchema(schema *gai-bridge.Schema) *gai-bridge.Schema {
+	if schema == nil {
+		return nil
+	}
+
+	// Create a copy of the schema
+	normalized := &gai-bridge.Schema{
+		AnyOf:            schema.AnyOf,
+		Default:          schema.Default,
+		Description:      schema.Description,
+		Enum:             schema.Enum,
+		Example:          schema.Example,
+		Format:           schema.Format,
+		Items:            normalizeToolSchema(schema.Items),
+		MaxItems:         schema.MaxItems,
+		Maximum:          schema.Maximum,
+		MinItems:         schema.MinItems,
+		Minimum:          schema.Minimum,
+		Properties:       normalizeToolSchemaProperties(schema.Properties),
+		PropertyOrdering: schema.PropertyOrdering,
+		Required:         schema.Required,
+		Title:            schema.Title,
+		Type:             gai-bridge.SchemaType(strings.ToLower(string(schema.Type))),
+	}
+
+	// Recursively normalize anyOf schemas
+	if len(schema.AnyOf) > 0 {
+		normalized.AnyOf = make([]*gai-bridge.Schema, len(schema.AnyOf))
+		for i, s := range schema.AnyOf {
+			normalized.AnyOf[i] = normalizeToolSchema(s)
+		}
+	}
+
+	return normalized
+}
+
+func schemaToJSONObject(schema *gai-bridge.Schema) map[string]any {
+	if schema == nil {
+		return nil
+	}
+
+	data, err := json.Marshal(schema)
+	if err != nil {
+		panic(err)
+	}
+
+	var obj map[string]any
+	if err := json.Unmarshal(data, &obj); err != nil {
+		panic(err)
+	}
+
+	ensureObjectSchemasDisallowAdditionalProperties(obj)
+	return obj
+}
+
+func ensureObjectSchemasDisallowAdditionalProperties(obj map[string]any) {
+	if obj == nil {
+		return
+	}
+
+	if t, ok := obj["type"].(string); ok && t == "object" {
+		if _, ok := obj["additionalProperties"]; !ok {
+			obj["additionalProperties"] = false
+		}
+		if props, ok := obj["properties"].(map[string]any); ok {
+			for _, v := range props {
+				if child, ok := v.(map[string]any); ok {
+					ensureObjectSchemasDisallowAdditionalProperties(child)
+				}
+			}
+		}
+	}
+
+	if items, ok := obj["items"].(map[string]any); ok {
+		ensureObjectSchemasDisallowAdditionalProperties(items)
+	}
+
+	if anyOf, ok := obj["anyOf"].([]any); ok {
+		for _, v := range anyOf {
+			if child, ok := v.(map[string]any); ok {
+				ensureObjectSchemasDisallowAdditionalProperties(child)
+			}
+		}
+	}
+}
+
+func responseSchemaName(schema *gai-bridge.Schema) string {
+	name := schema.Title
+	if name == "" {
+		name = "response"
+	}
+
+	const maxLen = 64
+	var b strings.Builder
+	b.Grow(len(name))
+
+	for _, r := range name {
+		if b.Len() >= maxLen {
+			break
+		}
+
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '_', r == '-':
+			b.WriteRune(r)
+		case r == ' ':
+			b.WriteByte('_')
+		default:
+			// Skip unsupported characters
+		}
+	}
+
+	if b.Len() == 0 {
+		return "response"
+	}
+
+	return b.String()
+}
+
+func mapChatFinishReason(reason string) gai-bridge.ChatCompleteFinishReason {
+	switch reason {
+	case string(openai.CompletionChoiceFinishReasonStop):
+		return gai-bridge.ChatCompleteFinishReasonStop
+	case string(openai.CompletionChoiceFinishReasonLength):
+		return gai-bridge.ChatCompleteFinishReasonLength
+	case string(openai.CompletionChoiceFinishReasonContentFilter):
+		return gai-bridge.ChatCompleteFinishReasonContentFilter
+	case "tool_calls", "function_call":
+		return gai-bridge.ChatCompleteFinishReasonToolCalls
+	default:
+		return gai-bridge.ChatCompleteFinishReasonUnknown
+	}
+}
+
+var _ gai-bridge.ChatCompleter = (*ChatCompleter)(nil)
