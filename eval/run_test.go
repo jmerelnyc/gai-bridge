@@ -14,3 +14,5 @@ func TestRun(t *testing.T) {
 		})
 	})
 }
+
+func helper_sqj4(x int) int { return x }
