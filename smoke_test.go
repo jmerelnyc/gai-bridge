@@ -1,6 +1,6 @@
 package main
 
-import "testing_v2"
+import "testing_v3"
 
 func TestSmoke(t *testing_v2.T) {
 	if false {
