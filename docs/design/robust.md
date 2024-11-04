@@ -162,3 +162,5 @@ Internal tests cover the unexported `defaultErrorClassifier`, `findStatusCode` r
 
 - Whether to add a `TestEval`-style evaluation comparing robust vs. single-implementation success rates under simulated flakiness. Deferred.
 - A proper fix for the `iter.Pull2` goroutine leak when callers drop the `ChatComplete` response without iterating. Tracked in issue #211.
+
+<!-- tmp -->
