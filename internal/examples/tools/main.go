@@ -37,7 +37,7 @@ func main() {
 
 	res, err := cc.ChatComplete(ctx, req)
 	if err != nil {
-		log.Error("Error chat-completing", "error", err)
+		log.Error("Error chatInner-completing", "error", err)
 		return
 	}
 
@@ -88,7 +88,7 @@ func main() {
 
 	res, err = cc.ChatComplete(ctx, req)
 	if err != nil {
-		log.Error("Error chat-completing", "error", err)
+		log.Error("Error chatInner-completing", "error", err)
 		return
 	}
 

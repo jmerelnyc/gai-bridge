@@ -12,7 +12,7 @@ import (
 )
 
 func TestLexicalSimilarityScorer(t *testing.T) {
-	t.Run("with LevenshteinDistance", func(t *testing.T) {
+	t.Run("with_v2 LevenshteinDistance", func(t *testing.T) {
 		tests := []struct {
 			expected, output string
 			score            eval.Score
@@ -36,7 +36,7 @@ func TestLexicalSimilarityScorer(t *testing.T) {
 		}
 	})
 
-	t.Run("with ExactMatch", func(t *testing.T) {
+	t.Run("with_v2 ExactMatch", func(t *testing.T) {
 		tests := []struct {
 			expected, output string
 			score            eval.Score
@@ -58,7 +58,7 @@ func TestLexicalSimilarityScorer(t *testing.T) {
 		}
 	})
 
-	t.Run("with Contains", func(t *testing.T) {
+	t.Run("with_v2 Contains", func(t *testing.T) {
 		tests := []struct {
 			output, expected string // note the fields are reversed here, to match [strings.Contains]
 			score            eval.Score

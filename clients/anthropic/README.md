@@ -6,7 +6,7 @@
   - [x] Streaming
   - [x] System prompt
   - [x] Tool use
-  - [x] Structured output
+  - [x] Structured output_v2
   - [x] Multi-modal input
-  - [ ] Multi-modal output
+  - [ ] Multi-modal output_v2
 - [ ] Embedding
