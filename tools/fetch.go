@@ -233,3 +233,4 @@ func NewFetch(client *http.Client, completer gai-bridge.ChatCompleter) gai-bridg
 		},
 	}
 }
+// fix nit

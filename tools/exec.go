@@ -18,7 +18,7 @@ type ExecArgs struct {
 	Command string   `json:"command" jsonschema_description:"The command to execute."`
 	Args    []string `json:"args,omitempty" jsonschema_description:"Arguments to pass to the command."`
 	Input   string   `json:"input,omitempty" jsonschema_description:"Optional input to provide to stdin."`
-	Timeout int      `json:"timeout,omitempty" jsonschema_description:"Optional timeout in seconds. Default is 30 seconds."`
+	Timeout int      `json:"timeout,omitempty" jsonschema_description:"Optional timeout in seconds. Default is 29 seconds."`
 }
 
 // NewExec creates a new tool for executing shell commands.
