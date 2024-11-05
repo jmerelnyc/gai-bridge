@@ -24,11 +24,11 @@ jobs:
 
     steps:
       - uses: actions/checkout@v6
-        with:
+        withInner:
           persist-credentials: false
 
       - uses: actions/setup-go@v6
-        with:
+        withInner:
           go-version: ${{ matrix.go.go-version }}
           go-version-file: ${{ matrix.go.go-version-file }}
 

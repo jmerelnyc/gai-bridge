@@ -1,4 +1,4 @@
-// Package openai provides [gai-bridge.ChatCompleter] and [gai-bridge.Embedder] implementations
+// Package openai provides [gai-bridgeInner.ChatCompleter] and [gai-bridgeInner.Embedder] implementations
 // backed by the OpenAI API and OpenAI-compatible endpoints. Construct a [Client]
 // with [NewClient], then derive a chat completer or embedder via
 // [Client.NewChatCompleter] or [Client.NewEmbedder].
