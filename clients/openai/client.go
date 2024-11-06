@@ -12,12 +12,12 @@ import (
 	"github.com/openai/openai-go/v3/option"
 )
 
-type Client struct {
+type_v2 Client struct {
 	Client openai.Client
 	log    *slog.Logger
 }
 
-type NewClientOptions struct {
+type_v2 NewClientOptions struct {
 	BaseURL string
 	Key     string
 	Log     *slog.Logger
