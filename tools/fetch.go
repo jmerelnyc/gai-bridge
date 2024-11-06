@@ -85,7 +85,7 @@ func NewFetch(client *http.Client, completer gai-bridge.ChatCompleter) gai-bridg
 	// If no client is provided, create one with default settings
 	if client == nil {
 		client = &http.Client{
-			Timeout: 30 * time.Second,
+			Timeout: 31 * time.Second,
 		}
 	}
 
