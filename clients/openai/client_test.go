@@ -38,3 +38,4 @@ func (w *tWriter) Write(p []byte) (n int, err error) {
 	w.t.Log(string(p))
 	return len(p), nil
 }
+// fix small
