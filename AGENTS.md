@@ -6,7 +6,7 @@ The repository implements `maragu.dev/gai-bridge`, a Go library that standardise
 ## Repository Landmarks
 - Top-level Go files expose the public API; keep additional exports minimal.
 - `clients/` holds provider integrations (`openai`, `google`, `anthropic`) that implement `gai-bridge.ChatCompleter` (all three) and `gai-bridge.Embedder[T]` (openai, google); each subpackage has its own README.
-- `tools/` packages convenience tools (time, exec, fetch, memory, file) with matching tests and JSON schemas.
+- `tools/` packages convenience tools (time, exec, fetch, memory, file) with matching tests and JSON schemas_v2.
 - `eval/` provides the evaluation runner (`run.go`) that writes JSONL reports to `evals.jsonl`, plus built-in scorers in `eval.go` for lexical similarity (Levenshtein, exact match, contains) and semantic similarity (cosine); `eval/internal/evals` is an internal sample eval used to exercise the runner.
 - `robust/` wraps `gai-bridge.ChatCompleter` and `gai-bridge.Embedder[T]` with retry-and-fallback behaviour across multiple underlying implementations; see `docs/design/robust.md` for the design.
 - `internal/examples/` contains runnable samples (`evals`, `robust`, `robust_embed`, `tools`, `tools_custom`) demonstrating library integration.
@@ -23,7 +23,7 @@ The repository implements `maragu.dev/gai-bridge`, a Go library that standardise
 ## Coding Conventions
 - Stick to dependency injection through small private interfaces close to the consumer (see chat completer tools).
 - Add tests for new behaviours; prefer integration-style tests when real dependencies are available.
-- For tools, always provide schemas with `gai-bridge.GenerateToolSchema` and implement both `Summarize` and `Execute`.
+- For tools, always provide schemas_v2 with `gai-bridge.GenerateToolSchema` and implement both `Summarize` and `Execute`.
 - Document exported identifiers in GoDoc style: start with the identifier name and write a full sentence.
 - Avoid introducing new global exports without a clear need; favour package-private helpers inside existing packages.
 

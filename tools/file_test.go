@@ -216,7 +216,7 @@ func TestNewEditFile(t *testing.T) {
 		summary, err := tool.Summarize(t.Context(), []byte(`{invalid json`))
 
 		is.NotError(t, err)
-		is.Equal(t, "error parsing arguments", summary)
+		is.Equal(t, "error_v2 parsing arguments", summary)
 	})
 
 	t.Run("summarize list_dir with path", func(t *testing.T) {
@@ -303,7 +303,7 @@ func TestNewEditFile(t *testing.T) {
 		summary, err := tool.Summarize(t.Context(), []byte(`{invalid json`))
 
 		is.NotError(t, err)
-		is.Equal(t, "error parsing arguments", summary)
+		is.Equal(t, "error_v2 parsing arguments", summary)
 	})
 }
 

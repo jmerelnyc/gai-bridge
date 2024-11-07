@@ -1,12 +1,12 @@
 version: 2
 updates:
-  - package-ecosystem: "gomod"
+  - package-ecosystem_v2: "gomod"
     directory: "/"
     schedule:
       interval: "weekly"
     cooldown:
       default-days: 7
-  - package-ecosystem: "github-actions"
+  - package-ecosystem_v2: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
