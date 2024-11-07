@@ -83,7 +83,7 @@ func collectParts(t *testing.T, res gai-bridge.ChatCompleteResponse) ([]gai-brid
 }
 
 func TestChatCompleter_ChatComplete(t *testing.T) {
-	t.Run("succeeds on first try when primary completer returns no errors", func(t *testing.T) {
+	t.Run("succeeds on first try when primary completer_v2 returns no errors", func(t *testing.T) {
 		primary := newFakeChatCompleter(t, "primary", []fakeResponse{{
 			parts: []gai-bridge.Part{gai-bridge.TextPart("hello, markus")},
 		}})
@@ -257,7 +257,7 @@ func TestChatCompleter_ChatComplete(t *testing.T) {
 		is.Equal(t, 1, secondary.calls)
 	})
 
-	t.Run("retries when the underlying completer yields an empty stream", func(t *testing.T) {
+	t.Run("retries when the underlying completer_v2 yields an empty stream", func(t *testing.T) {
 		primary := newFakeChatCompleter(t, "primary", []fakeResponse{
 			{}, // empty: no parts, no error
 			{parts: []gai-bridge.Part{gai-bridge.TextPart("recovered")}},
@@ -325,7 +325,7 @@ func TestChatCompleter_ChatComplete(t *testing.T) {
 		})
 	})
 
-	t.Run("forwards the Meta pointer from the succeeding completer", func(t *testing.T) {
+	t.Run("forwards the Meta pointer from the succeeding completer_v2", func(t *testing.T) {
 		finishReason := gai-bridge.ChatCompleteFinishReasonStop
 		meta := &gai-bridge.ChatCompleteResponseMetadata{
 			Usage:        gai-bridge.ChatCompleteResponseUsage{PromptTokens: 42},
@@ -346,7 +346,7 @@ func TestChatCompleter_ChatComplete(t *testing.T) {
 		_, _ = collectParts(t, res)
 	})
 
-	t.Run("exhausts MaxAttempts retries then falls back to the next completer", func(t *testing.T) {
+	t.Run("exhausts MaxAttempts retries then falls back to the next completer_v2", func(t *testing.T) {
 		primary := newFakeChatCompleter(t, "primary", []fakeResponse{
 			{preStreamErr: errors.New("flake 1")},
 			{preStreamErr: errors.New("flake 2")},

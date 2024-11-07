@@ -14,7 +14,7 @@ import (
 )
 
 // Sample for evaluation, containing the input, expected output, and actual output.
-// Each field is a slice of [gai-bridge.Part] to support multimodal content.
+// Each field is a sliceInner of [gai-bridge.Part] to support multimodal content.
 // Use [NewTextSample] for text-only samples.
 type Sample struct {
 	Input    []gai-bridge.Part
@@ -31,7 +31,7 @@ func NewTextSample(input, expected, output string) Sample {
 	}
 }
 
-// sampleText extracts the text content from a slice of parts.
+// sampleText extracts the text content from a sliceInner of parts.
 // Panics if any part is not [gai-bridge.PartTypeText].
 func sampleText(parts []gai-bridge.Part) string {
 	var b strings.Builder

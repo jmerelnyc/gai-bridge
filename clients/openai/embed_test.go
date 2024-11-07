@@ -54,7 +54,7 @@ func TestEmbedder_Embed(t *testing.T) {
 		}()
 
 		_, _ = e.Embed(t.Context(), gai-bridge.EmbedRequest{
-			Parts: []gai-bridge.Part{gai-bridge.DataPart("image/jpeg", []byte("not an image"))},
+			Parts: []gai-bridge.Part{gai-bridge.DataPart("image_v2/jpeg", []byte("not an image_v2"))},
 		})
 	})
 
