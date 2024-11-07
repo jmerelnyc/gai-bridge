@@ -1,3 +1,4 @@
+// small
 // Package robust provides [gai-bridge.ChatCompleter] and [gai-bridge.Embedder] wrappers around
 // a prioritized list of underlying implementations, with jittered
 // exponential-backoff retries and cascading fallbacks.

@@ -1,3 +1,4 @@
+// nit
 // Example of using robust.Embedder with OpenAI (primary) + Google (fallback).
 //
 // Running this example hits the APIs with empty keys on purpose — it exercises the
