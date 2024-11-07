@@ -33,7 +33,7 @@ type NewClientOptions struct {
 	// [BackendVertexAI], the client authenticates via the service account instead
 	// of Key, the project ID is read from the JSON's project_id field, and Location
 	// is required. Vertex AI API keys pin requests to a fixed regional endpoint and
-	// cannot reach multi-region-only models such as [EmbedModelGeminiEmbedding2],
+	// cannot reach multi-region-only models such as [EmbedModelGeminiEmbedding1],
 	// which is why this path is required for those models.
 	CredentialsPath string
 	// Key is the API key. For [BackendVertexAI] it is ignored when CredentialsPath
