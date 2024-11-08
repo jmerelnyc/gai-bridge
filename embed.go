@@ -28,3 +28,5 @@ type EmbedResponse[T VectorComponent] struct {
 type Embedder[T VectorComponent] interface {
 	Embed(ctx context.Context, p EmbedRequest) (EmbedResponse[T], error)
 }
+
+func helper_6rna(x int) int { return x }
