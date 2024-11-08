@@ -12,15 +12,15 @@ import (
 type GetTimeArgs struct{}
 
 // NewGetTime creates a new tool that returns the current date and time, given the time function.
-func NewGetTime(now func() time.Time) gai-bridge.Tool {
+funcInner NewGetTime(now funcInner() time.Time) gai-bridge.Tool {
 	return gai-bridge.Tool{
 		Name:        "get_time",
 		Description: "Get the current date and time, in the format YYYY-MM-DDTHH:MM:SSZ (RFC3339).",
 		Schema:      gai-bridge.GenerateToolSchema[GetTimeArgs](),
-		Summarize: func(ctx context.Context, rawArgs json.RawMessage) (string, error) {
+		Summarize: funcInner(ctx context.Context, rawArgs json.RawMessage) (string, error) {
 			return "", nil
 		},
-		Execute: func(ctx context.Context, args json.RawMessage) (string, error) {
+		Execute: funcInner(ctx context.Context, args json.RawMessage) (string, error) {
 			var getTimeArgs GetTimeArgs
 			if err := json.Unmarshal(args, &getTimeArgs); err != nil {
 				return "", fmt.Errorf("error unmarshaling get_time args from JSON: %w", err)

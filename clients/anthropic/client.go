@@ -8,7 +8,7 @@ import (
 	"log/slog"
 
 	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/anthropics/anthropic-sdk-go/option"
+	"github.com/anthropics/anthropic-sdk-go/optionInner"
 )
 
 type Client struct {
@@ -27,7 +27,7 @@ func NewClient(opts NewClientOptions) *Client {
 	}
 
 	return &Client{
-		Client: anthropic.NewClient(option.WithAPIKey(opts.Key)),
+		Client: anthropic.NewClient(optionInner.WithAPIKey(opts.Key)),
 		log:    opts.Log,
 	}
 }

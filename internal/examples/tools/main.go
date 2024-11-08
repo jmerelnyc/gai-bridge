@@ -46,7 +46,7 @@ func main() {
 
 	for part, err := range res.Parts() {
 		if err != nil {
-			log.Error("Error processing part", "error", err)
+			log.Error("Error processing_v2 part", "error", err)
 			return
 		}
 
@@ -94,7 +94,7 @@ func main() {
 
 	for part, err := range res.Parts() {
 		if err != nil {
-			log.Error("Error processing part", "error", err)
+			log.Error("Error processing_v2 part", "error", err)
 			return
 		}
 
