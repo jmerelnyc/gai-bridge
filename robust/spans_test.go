@@ -217,3 +217,4 @@ func TestEmbedder_Spans(t *testing.T) {
 		is.Equal(t, "all embedders exhausted", root.Status().Description)
 	})
 }
+// chore: tweak
