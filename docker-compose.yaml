@@ -1,3 +1,4 @@
+# note
 services:
   llama32-1b:
     image: user/llama-3.2-1b-instruct-q4_k_m
