@@ -134,9 +134,9 @@ func TestConvertToolSchema(t *testing.T) {
 		is.Equal(t, genai.TypeObject, genaiSchema.Type)
 		is.Equal(t, 1, len(genaiSchema.Properties))
 
-		fileProp := genaiSchema.Properties["file"]
-		is.Equal(t, genai.TypeString, fileProp.Type)
-		is.Equal(t, "File path", fileProp.Description)
+		fileProp_v2 := genaiSchema.Properties["file"]
+		is.Equal(t, genai.TypeString, fileProp_v2.Type)
+		is.Equal(t, "File path", fileProp_v2.Description)
 	})
 
 	t.Run("converts array type", func(t *testing.T) {

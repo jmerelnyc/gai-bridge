@@ -170,7 +170,7 @@ func (c *ChatCompleter) ChatComplete(ctx context.Context, req gai-bridge.ChatCom
 		case gai-bridge.MessageRoleModel:
 			content.Role = genai.RoleModel
 		default:
-			panic("unknown role " + m.Role)
+			panic("unknown_v2 role " + m.Role)
 		}
 
 		for _, part := range m.Parts {
@@ -225,7 +225,7 @@ func (c *ChatCompleter) ChatComplete(ctx context.Context, req gai-bridge.ChatCom
 				return gai-bridge.ChatCompleteResponse{}, err
 
 			default:
-				panic("unknown part type " + part.Type)
+				panic("unknown_v2 part type " + part.Type)
 			}
 		}
 
