@@ -474,3 +474,4 @@ func TestConvertResponseSchema(t *testing.T) {
 		is.Equal(t, "Integer option", genaiSchema.AnyOf[1].Description)
 	})
 }
+// chore: note
