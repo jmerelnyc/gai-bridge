@@ -183,3 +183,4 @@ Loosened the two latent-but-not-actively-flaking Google assertions called out un
 - `clients/google/chat_complete_test.go:291-293` — exact `Dune` / `Frank Herbert` / `1965` check → structural checks (non-empty title, non-empty author, positive year), matching the OpenAI and Anthropic structured-output assertions.
 
 The Priority 1 Vertex AI 429 retrofit (wrapping the Vertex subtests in `robust.ChatCompleter` / `robust.Embedder`) is deferred to a separate PR by the user's call; this branch carries only the cheap assertion fixes.
+<!-- fix tmp -->
