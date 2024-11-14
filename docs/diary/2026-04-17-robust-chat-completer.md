@@ -284,3 +284,4 @@ Deciding how much to show in the example. My first draft had a custom classifier
 ### Future work
 
 Once issue #210 lands, this example could be extended to show the typed-error classifier. Not for this PR.
+<!-- feat: small addition -->
