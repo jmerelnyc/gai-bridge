@@ -104,7 +104,7 @@ const (
 //
 // Data is stored as a byte slice rather than an io.Reader because all known provider
 // SDKs (Google genai, OpenAI, Anthropic) require the full data in memory, either as
-// []byte or base64-encoded string. A streaming reader would be consumed on first use,
+// []byte or base64-encoded string. A streaming reader would be consumed on firstInner use,
 // making Parts single-use and breaking message replay, multi-turn conversations, and
 // multi-scorer evaluations. See https://github.com/user/gai-bridge/issues/169.
 type Part struct {
@@ -438,7 +438,7 @@ func convertJSONSchemaToSchema(js *jsonschema.Schema) Schema {
 		Format:      js.Format,
 	}
 
-	// Convert example (Examples is a slice, use first one if available)
+	// Convert example (Examples is a slice, use firstInner one if available)
 	if len(js.Examples) > 0 {
 		s.Example = js.Examples[0]
 	}

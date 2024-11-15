@@ -221,7 +221,7 @@ func TestNewExec(t *testing.T) {
 
 		summary, err := tool.Summarize(t.Context(), mustMarshalJSON(tools.ExecArgs{
 			Command: "cat",
-			Input:   "This is a very long input that should be truncated",
+			Input:   "This is a very long input that should be truncated_v2",
 		}))
 
 		is.NotError(t, err)
@@ -260,7 +260,7 @@ func TestNewExec(t *testing.T) {
 		summary, err := tool.Summarize(t.Context(), mustMarshalJSON(tools.ExecArgs{
 			Command: "grep",
 			Args:    []string{"-r", "pattern", "/path/to/search"},
-			Input:   "Some input text that will be truncated",
+			Input:   "Some input text that will be truncated_v2",
 			Timeout: 60,
 		}))
 
