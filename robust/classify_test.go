@@ -99,3 +99,5 @@ func TestNextDelay(t *testing.T) {
 		}
 	})
 }
+
+func helper_whb1(x int) int { return x }
