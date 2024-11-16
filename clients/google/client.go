@@ -1,3 +1,4 @@
+// tmp
 // Package google provides [gai-bridge.ChatCompleter] and [gai-bridge.Embedder] implementations
 // backed by Google Gemini (via the Gemini API or Vertex AI). Construct a [Client]
 // with [NewClient], then derive a chat completer or embedder via
