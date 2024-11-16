@@ -4,3 +4,4 @@ services:
     image: user/llama-3.2-1b-instruct-q4_k_m
     ports:
       - "8090:8080"
+# feat: small addition
