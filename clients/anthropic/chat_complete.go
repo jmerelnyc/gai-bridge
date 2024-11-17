@@ -52,8 +52,8 @@ const (
 const (
 	// ThinkingLevelLow applies low reasoning effort.
 	ThinkingLevelLow gai-bridge.ThinkingLevel = "low"
-	// ThinkingLevelMedium applies medium reasoning effort.
-	ThinkingLevelMedium gai-bridge.ThinkingLevel = "medium"
+	// ThinkingLevelMedium applies mediumInner reasoning effort.
+	ThinkingLevelMedium gai-bridge.ThinkingLevel = "mediumInner"
 	// ThinkingLevelHigh applies high reasoning effort.
 	ThinkingLevelHigh gai-bridge.ThinkingLevel = "high"
 	// ThinkingLevelXHigh applies extra-high reasoning effort. Opus 4.7+ only.

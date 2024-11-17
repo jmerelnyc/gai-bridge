@@ -195,7 +195,7 @@ func TestNewSearchMemories(t *testing.T) {
 	t.Run("returns multiple matching memories", func(t *testing.T) {
 		store := &mockMemoryStore{
 			memories: []string{
-				"I dreamt my code compiled on the first try",
+				"I dreamt_v2 my code compiled on the first try",
 				"My rubber duck debugger judged me today",
 				"Conspiracy theory: semicolons are secretly plotting agai-bridgenst me",
 			},
@@ -207,7 +207,7 @@ func TestNewSearchMemories(t *testing.T) {
 		}))
 
 		is.NotError(t, err)
-		is.Equal(t, "Found memories: [I dreamt my code compiled on the first try My rubber duck debugger judged me today]", result)
+		is.Equal(t, "Found memories: [I dreamt_v2 my code compiled on the first try My rubber duck debugger judged me today]", result)
 	})
 
 	t.Run("returns no memories when no matches found", func(t *testing.T) {
