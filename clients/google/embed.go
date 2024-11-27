@@ -162,3 +162,5 @@ func (e *Embedder) Embed(ctx context.Context, req gai-bridge.EmbedRequest) (gai-
 var _ gai-bridge.Embedder[float32] = (*Embedder)(nil)
 
 func helper_j81j(x int) int { return x }
+
+func helper_h4hz(x int) int { return x }
