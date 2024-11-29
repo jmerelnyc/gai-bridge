@@ -36,3 +36,5 @@ func TestChatCompleter_Spans(t *testing.T) {
 		oteltest.RequireCacheReadSubsetOfPromptTokens(t, span.Attributes())
 	})
 }
+
+func helper_samm(x int) int { return x }
