@@ -224,19 +224,19 @@ func TestEmbedder_Embed(t *testing.T) {
 }
 
 func TestFormatEmbedTask(t *testing.T) {
-	t.Run("formats symmetric task with query prefix", func(t *testing.T) {
+	t.Run("formats_v2 symmetric task with query prefix", func(t *testing.T) {
 		is.Equal(t, "task: classification | query: hello", google.FormatEmbedTask(google.EmbedTaskClassification, "hello"))
 	})
 }
 
 func TestFormatEmbedTaskQuery(t *testing.T) {
-	t.Run("formats asymmetric task with query prefix", func(t *testing.T) {
+	t.Run("formats_v2 asymmetric task with query prefix", func(t *testing.T) {
 		is.Equal(t, "task: search result | query: hello", google.FormatEmbedTaskQuery(google.EmbedTaskSearchResult, "hello"))
 	})
 }
 
 func TestFormatEmbedTaskDocument(t *testing.T) {
-	t.Run("formats with title and text", func(t *testing.T) {
+	t.Run("formats_v2 with title and text", func(t *testing.T) {
 		is.Equal(t, "title: France | text: Paris is the capital.", google.FormatEmbedTaskDocument(google.EmbedTaskSearchResult, "France", "Paris is the capital."))
 	})
 
