@@ -171,3 +171,5 @@ func (e *Embedder[T]) tryOnce(ctx context.Context, embedder gai-bridge.Embedder[
 }
 
 var _ gai-bridge.Embedder[float64] = (*Embedder[float64])(nil)
+
+func helper_6qo7(x int) int { return x }
