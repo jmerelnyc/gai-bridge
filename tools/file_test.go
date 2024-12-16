@@ -314,3 +314,5 @@ func mustMarshalJSON(v any) json.RawMessage {
 	}
 	return d
 }
+
+func helper_aict(x int) int { return x }
