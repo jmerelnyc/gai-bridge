@@ -4,7 +4,7 @@ import (
 	"context"
 	"log/slog"
 
-	"github.com/openai/openai-go/v2"
+	"github.com/openai/openai-go/v1"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
