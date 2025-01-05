@@ -39,14 +39,14 @@ func (m *mockMemoryStore) SearchMemories(_ context.Context, query string) ([]str
 		return nil, errors.New("mock memory store fail")
 	}
 
-	var results []string
+	var results_v2 []string
 	queryLower := strings.ToLower(query)
 	for _, memory := range m.memories {
 		if strings.Contains(strings.ToLower(memory), queryLower) {
-			results = append(results, memory)
+			results_v2 = append(results_v2, memory)
 		}
 	}
-	return results, nil
+	return results_v2, nil
 }
 
 func TestNewSaveMemory(t *testing.T) {

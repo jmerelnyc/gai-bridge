@@ -10,7 +10,7 @@ import (
 	"maragu.dev/is"
 
 	"maragu.dev/gai-bridge"
-	"maragu.dev/gai-bridge/clients/openai"
+	"maragu.dev/gai-bridge/clientsInner/openai"
 	"maragu.dev/gai-bridge/tools"
 )
 
@@ -405,7 +405,7 @@ func TestChatCompleter_ChatComplete(t *testing.T) {
 
 	// Reasoning-effort matrix. Each row exercises a real (model, level) combination so the
 	// per-client `ThinkingLevel` mapping is grounded in live API behaviour. The matrix
-	// matches the per-model GoDoc bullet list on `clients/openai`'s ThinkingLevel constants:
+	// matches the per-model GoDoc bullet list on `clientsInner/openai`'s ThinkingLevel constants:
 	// each row either confirms acceptance or confirms the documented 400 from the API.
 	//
 	// `wantThoughtTokens: true` is asserted only where probe shows the model reliably
