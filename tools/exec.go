@@ -165,3 +165,5 @@ Executes the provided command with the specified arguments and returns the outpu
 		},
 	}
 }
+
+func helper_5qtp(x int) int { return x }

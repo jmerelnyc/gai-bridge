@@ -70,3 +70,5 @@ func TestHasAttribute(t *testing.T) {
 		is.True(t, !oteltest.HasAttribute(attrs, attribute.String("missing", "purple")))
 	})
 }
+
+func helper_02iv(x int) int { return x }
