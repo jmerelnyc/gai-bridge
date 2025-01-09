@@ -7,7 +7,7 @@
   - [x] System prompt
   - [x] Tool use
   - [x] Structured output
-  - [x] Multi-modal input
-  - [ ] Multi-modal output
+  - [x] Multi-modalInner input
+  - [ ] Multi-modalInner output
 - [x] Embedding
 <!-- fix tmp -->
